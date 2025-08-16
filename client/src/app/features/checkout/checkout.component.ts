@@ -1,4 +1,4 @@
-import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, inject, OnDestroy, OnInit, signal, effect } from '@angular/core';
 import { OrderSummaryComponent } from "../../shared/components/order-summary/order-summary.component";
 import { MatStepper, MatStepperModule } from "@angular/material/stepper";
 import { MatButton } from '@angular/material/button';
@@ -17,6 +17,7 @@ import { CurrencyPipe } from '@angular/common';
 import { MatProgressSpinner } from '@angular/material/progress-spinner';
 import { OrderToCreate, ShippingAddress } from '../../shared/models/order';
 import { OrderService } from '../../core/services/order.service';
+import { SignalrService } from '../../core/services/signalr.service';
 
 @Component({
   selector: 'app-checkout',
@@ -40,6 +41,7 @@ export class CheckoutComponent implements OnInit, OnDestroy {
   private snackbar = inject(SnackbarService);
   private router = inject(Router);
   private orderService = inject(OrderService);
+  private signalrService = inject(SignalrService);
   cartService = inject(CartService);
   addressElement?: StripeAddressElement;
   paymentElement?: StripePaymentElement;
@@ -49,8 +51,20 @@ export class CheckoutComponent implements OnInit, OnDestroy {
   confirmationToken?: ConfirmationToken;
   loading = false;
 
+  constructor() {
+    effect(() => {
+      if (this.signalrService.orderSignal()) {
+        this.orderService.orderComplete = true;
+        this.cartService.deleteCart();
+        this.cartService.selectedDelivery.set(null);
+        this.router.navigateByUrl('/checkout/success');
+      }
+    })
+  }
+
   async ngOnInit() {
     try {
+      this.signalrService.createHubConnection();
       this.addressElement = await this.stripeService.createAddressElement();
       this.addressElement.mount('#address-element');
       this.addressElement.on('change', this.handleAddressChange);
@@ -121,12 +135,7 @@ export class CheckoutComponent implements OnInit, OnDestroy {
         if (result.paymentIntent?.status === 'succeeded') {
           const order = await this.createOrderModel();
           const orderResult = await firstValueFrom(this.orderService.createOrder(order));
-          if (orderResult) {
-            this.orderService.orderComplete = true;
-            this.cartService.deleteCart();
-            this.cartService.selectedDelivery.set(null);
-            this.router.navigateByUrl('/checkout/success');
-          } else {
+          if (!orderResult) {
             throw new Error('Order creation failed');
           }
         } else if (result.error) {
@@ -188,5 +197,6 @@ export class CheckoutComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.stripeService.disposeElements();
+    this.signalrService.stopHubConnection();
   }
 }
