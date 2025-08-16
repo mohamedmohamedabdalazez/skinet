@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace API.Controllers;
 
-public class ProductsController(IUnitOfWork unit) : BaseApiController
+public class ProductsController(IUnitOfWork unit, IImageService imageService) : BaseApiController
 {
     [Cached(100000)]
     [HttpGet]
@@ -79,6 +79,17 @@ public class ProductsController(IUnitOfWork unit) : BaseApiController
         };
 
         return BadRequest("Problem deleting the product");
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("image")]
+    public async Task<ActionResult<string>> UploadImage(IFormFile file)
+    {
+        var imageUrl = await imageService.AddImageAsync(file);
+
+        if (string.IsNullOrEmpty(imageUrl)) return BadRequest("Problem uploading image");
+
+        return imageUrl;
     }
 
     [Cached(100000)]
